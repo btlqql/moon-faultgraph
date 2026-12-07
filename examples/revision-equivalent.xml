@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<opsa-mef name="PowerReview">
+  <define-fault-tree name="Plant">
+    <define-gate name="Top"><not><and><not><basic-event name="Grid"/></not><not><gate name="TrainA.Trip"/></not></and></not></define-gate>
+    <define-component name="TrainA" role="private">
+      <define-basic-event name="Power"><float value="0.1"/></define-basic-event>
+      <define-gate name="Trip"><basic-event name="Power"/></define-gate>
+    </define-component>
+    <define-component name="TrainB" role="private">
+      <define-basic-event name="Power"><float value="0.1"/></define-basic-event>
+    </define-component>
+  </define-fault-tree>
+  <model-data><define-basic-event name="Grid"><float value="0.02"/></define-basic-event></model-data>
+</opsa-mef>

@@ -64,6 +64,12 @@ fn main {
     let path = args[args.length() - 1]
     let request = @json.parse(read_input(path))
     let result = if request is Object(fields) &&
+      fields.get("revision_review") is Some(review) {
+      if fields.length() != 1 {
+        fail("revision_review must be the only top-level field")
+      }
+      run_revision_review(review, path)
+    } else if request is Object(fields) &&
       fields.get("design_review") is Some(review) {
       if fields.length() != 1 {
         fail("design_review must be the only top-level field")
