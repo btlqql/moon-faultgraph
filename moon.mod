@@ -1,10 +1,10 @@
 name = "btlqql/moon_faultgraph"
 
-version = "0.5.0"
+version = "0.6.0"
 
 license = "Apache-2.0"
 
-description = "Hierarchical Open-PSA static fault tree exchange and risk analysis."
+description = "Scoped fault-tree revision equivalence, directional risk differences and replayable counterexamples."
 
 repository = "https://github.com/btlqql/moon-faultgraph"
 
