@@ -37,9 +37,7 @@ def verified_asset(cache, name, urls, digest, max_bytes):
     errors = []
     for url in urls:
         try:
-            request = Request(url, headers={"User-Agent": "MoonFaultGraph MEF validation"})
-            with urlopen(request, timeout=20) as response:
-                data = response.read(max_bytes + 1)
+            data = download_asset(url, max_bytes)
             if len(data) > max_bytes or sha256(data).hexdigest() != digest:
                 raise ValueError("download does not match the pinned SHA-256")
         except (OSError, ValueError) as error:
@@ -53,6 +51,25 @@ def verified_asset(cache, name, urls, digest, max_bytes):
             Path(temporary.name).unlink(missing_ok=True)
         return data
     raise ValueError("could not obtain the pinned dependency: " + "; ".join(errors))
+
+
+def download_asset(url, max_bytes):
+    request = Request(url, headers={"User-Agent": "MoonFaultGraph MEF validation"})
+    try:
+        with urlopen(request, timeout=12) as response:
+            return response.read(max_bytes + 1)
+    except OSError as primary:
+        # curl can negotiate TLS on hosts where Python's TLS route is interrupted.
+        try:
+            result = subprocess.run(
+                ["curl", "-fsSL", "--max-time", "20", "--max-filesize", str(max_bytes), url],
+                capture_output=True, timeout=25,
+            )
+        except (OSError, subprocess.SubprocessError):
+            raise primary
+        if result.returncode:
+            raise primary
+        return result.stdout
 
 
 def input_snapshot(source):

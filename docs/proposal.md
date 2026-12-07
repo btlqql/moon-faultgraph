@@ -1,71 +1,88 @@
 # MoonFaultGraph 完整项目申报书
 
-**0.5.0 · 多树静态故障树互操作与方案评审**
+**Open-PSA MEF 故障树修订审查与反例复核**
 
 | 项目 | 内容 |
 | --- | --- |
-| 参赛账号 | btlqql |
-| 核心技术 | MoonBit、二元决策图、Open-PSA MEF |
-| 交付形式 | MoonBit 库、JSON 命令行工具、MEF 示例和自动化验证脚本 |
-| 开源许可证 | Apache-2.0 |
+| 参赛账号 | `btlqql` |
+| 申报版本 | `0.6.0` |
+| 交付形式 | MoonBit 库、Node.js 命令行、上游 MEF 校验入口、可复算案例与独立验证程序 |
+| 长期使用入口 | 设备供电、联锁和冗余模型维护人员可在修订评审中核对顶事件行为 |
+| 程序许可 | Apache-2.0 |
 
-[GitHub 仓库](https://github.com/btlqql/moon-faultgraph) · [v0.5.0 附件入口](https://github.com/btlqql/moon-faultgraph/releases/tag/v0.5.0) · [MoonCakes 版本入口](https://mooncakes.io/docs/btlqql/moon_faultgraph@0.5.0)
+[GitHub 仓库](https://github.com/btlqql/moon-faultgraph) · [公开 CI](https://github.com/btlqql/moon-faultgraph/actions)
 
-## 一、项目摘要与实际需求
+## 一、需求与实际工作流
 
-供电和联锁评审经常从多个团队维护的设备模型开始。同一份交换文档可以有多棵树，每棵树下还会有组件。例如，不同设备都可能定义名为 `Power` 的基础事件，同时又引用一项全局共享事件。分析前需要同时核对事件的身份、组件内部的逻辑和树间依赖，修改概率后还要能把保留原结构的文档交给其他团队复算。
+同一套设备的故障树会随冗余方案、设备路径和交付分工一起修订。评审者需要确认一次整理只改变结构写法，还是改变了哪些故障组合会触发顶事件。两版顶事件概率相同仍可能掩盖变化。例如两条冗余列车各自有概率相同的电源事件，短名 `Power` 随门定义移入另一组件会改变引用身份，保留同一个总风险数字。
 
-MoonFaultGraph 导入 Open-PSA MEF 静态故障树，从原文档中选择顶事件，计算概率、重要度及有符号素蕴含项。评审者可以按名称调整基础事件的概率，导出保留结构的 XML，再用本工具或 SCRAM 分别检查两个顶事件。另有批量评审入口，以相同结果定义和概率口径比较供电方案。
+评审者提交基线和修订的 MEF XML，选择两版需比较的顶事件，再以完整路径明确事件配对及共同概率。审查入口先按上游 MEF 模型语法验证两份输入，随后解析各版定义、角色及引用。最终报告给出等价性、只在基线或修订版成立的故障组合、两方向概率和引用绑定。安全或可靠性工程师可以用报告里的赋值重算两版，定位需要复核的组件。 [MEF 校验说明](https://github.com/btlqql/moon-faultgraph/blob/main/docs/MEF_STANDARD.md) · [评审请求](https://github.com/btlqql/moon-faultgraph/blob/main/examples/revision-review.json)
 
-## 二、复审反馈落实
+## 二、初审反馈与本次交付
 
-| 复审反馈 | 0.5.0 的实现与证明 |
+| 反馈 | 本次修改 | 复查依据 |
+| --- | --- | --- |
+| 主要分析与同类项目高度重叠 | 增加两版顶事件修订审查。显式建立跨版本事件身份，输出双向布尔差集、反例及每版引用追踪。 | 复现第六节。总风险相同的两版可以给出相反的结果。等价改写用例返回等价。 |
+| MEF 作用域交换本身不足以证明独立贡献 | 使用作用域绑定为修订报告生成证据。每个访问到的引用给出上下文、声明路径和类型。 | 报告同时展示 `Plant.TrainA.Trip` 和 `Plant.TrainB.Trip` 中的 `Power` 实际指向。 |
+| MEF 交付目标只写子集 | 固定官方 `2.0.d-120-g703be91` 完整模型文档语法，使用 Jing 对比对前的两个 XML 做规约校验。另明确当前静态修订语义的输入合同。 | 同一脚本核查有效双文档、合法事件树进入静态比较后的范围拒绝，以及合法 XML 中未知 MEF 元素在第一阶段的拒绝。 |
+
+原有静态概率、最小割集、重要度及 XML 往返供旧调用者继续使用。本次申请的实质增量见修订比较接口、标准校验入口和独立证据。 [旧版本 0.5.0](https://github.com/btlqql/moon-faultgraph/releases/tag/v0.5.0) · [修订算法](https://github.com/btlqql/moon-faultgraph/blob/main/revision.mbt)
+
+## 三、算法与工程实现
+
+| 环节 | 实现与输出 |
 | --- | --- |
-| 申报书稍长 | 报名表使用精简 Markdown，集中呈现用途、改动与可复验结果。 [报名版](proposal-summary.md) |
-| MEF 只覆盖单棵平面静态树 | 同一文档支持多棵 `define-fault-tree`、嵌套 `define-component` 和 `model-data`。导出时保留完整文档，往返脚本重新选择两棵树的顶事件。 |
-| 缺少异或等静态门 | 支持二元 XOR 和多输入 NAND、NOR，继续支持 AND、OR、NOT、`atleast`、事件直连和布尔常量。导出保留原门标签。 |
-| 缺少组件层级和限定名引用 | 支持公开短名、当前容器的相对路径和完整限定名。角色声明可继承或覆盖，同名私有事件以不同路径表示。 |
-| 提交往返验证 | 比较原文档与导出的 XML 结构、角色、门和引用。分别对两个顶事件检查概率、有符号素蕴含项和有限重要度。 [验证说明](VALIDATION.md) |
+| 标准语法 | Jing 20241231 读取冻结提交的 `mef.rnc` 及其引用语法。报告记录每份输入的 SHA-256、校验状态和诊断。 |
+| 静态模型装载 | 将已通过检验的同一份字节快照交给 MoonBit。多棵树和组件的定义按完整声明路径登记。记录所选顶事件可达公式的引用名称、上下文、解析路径和类型。 |
+| 跨版本身份 | 用一一对应的显式映射为两版赋予共同事件编号。单边存在的事件以另一边空值表示。重复、缺漏或无法识别的映射会报错。 |
+| 同序 BDD | 将基线函数 $F$、修订函数 $G$ 放在共享事件顺序和同一约简 BDD 中编译。根标识相同即可判定布尔等价。 |
+| 差集和反例 | 构建 $G\land\neg F$ 及 $F\land\neg G$。非空差集各取一个完整布尔赋值，复算基线与修订顶事件。 |
+| 概率 | 在一组独立事件概率下分别计算两个顶事件、两个差集和任一方向行为改变的概率。两版原声明值保存在报告中，共同概率由审查请求显式给定。 |
 
-## 三、导入、分析与导出的实现
+共同变量代表同一逻辑事件，允许两版门重排或表达式改写后比较。概率相等是数值观察，布尔等价以完整赋值空间上的函数为准。两个方向的差集互斥。共同分布下 $P(G)-P(F)=P(G\land\neg F)-P(F\land\neg G)$。带 $0$ 或 $1$ 的概率模型仍可产生逻辑反例，因此差集概率为零时也以 BDD 结构作等价判断。 [公开核心接口和实现](https://github.com/btlqql/moon-faultgraph/blob/main/revision.mbt) · [命令行修订报告](https://github.com/btlqql/moon-faultgraph/blob/main/cmd/main/revision_review.mbt)
 
-导入分两步。先按故障树和组件路径登记定义、角色及公开名，再绑定公式中的引用。解析时先查当前容器下的相对路径。未命中时，短名查公开定义，点分名称查完整路径。私有事件可以通过明确的限定路径引用。已解析的重复引用使用同一布尔变量，不同组件的私有同名事件各自建模。引用类型不符、循环、重名、缺少顶事件选择等情况会返回错误。 [MEF 代码](../mef) · [Open-PSA 静态故障树规范](https://open-psa.github.io/mef/mef/fault_tree_layer.html)
+## 四、真实使用问题的可控复现
 
-MoonBit 将逻辑编译为约简有序二元决策图（BDD），在各事件给定独立固定概率时逐节点计算顶事件。XOR、NAND 和 NOR 复用布尔运算编译，保留逻辑上的非单调关系。素蕴含项表示足以触发顶事件且不能再去掉条件的最小组合，可同时包含某个事件发生和未发生。强制一个事件发生与未发生得到 Q₁ 和 Q₀，可计算 Birnbaum、FV/DIF、RAW、RRW，以及事件预防后的绝对概率变化。 [BDD 源码](../bdd.mbt) · [素蕴含项源码](../prime.mbt) · [重要度源码](../importance.mbt)
+供电示例用合成概率复现组件重构中的绑定变化。基线顶事件为 `Grid OR Plant.TrainA.Trip`，修订版改用 `Plant.TrainB.Trip`。两个 `Trip` 的公式都引用本组件的短名 `Power`。完整声明分别是 `Plant.TrainA.Power` 和 `Plant.TrainB.Power`。公共事件 `Grid` 的共同概率为 0.02，两路电源各为 0.10。 [基线 XML](https://github.com/btlqql/moon-faultgraph/blob/main/examples/revision-baseline.xml) · [修订 XML](https://github.com/btlqql/moon-faultgraph/blob/main/examples/revision-scope-drift.xml)
 
-导出根据基础事件的声明路径查找概率，因此覆盖 `PlantA.Power` 不会误改 `PlantA.Pump.Power` 或 `PlantB.Power`。原有树、组件、角色和引用仍保留在导出的文档中。同一个导出文件可用不同 `top` 请求重新分析。XML 读写复用 Milky2018/xml，作用域解析、BDD 与风险计算由 MoonBit 完成。 [来源与许可证](../THIRD_PARTY.md)
+| 实际报告字段 | 值 | 复查方法 |
+| --- | --- | --- |
+| `equivalent` | `false` | 对三件事件的 8 种组合分别代入两版 |
+| 两版顶事件 | 均为 0.118 | $0.02+0.98\times0.1$ |
+| 仅修订版发生 | 0.0882 | 电网未故障，A 未故障，B 故障 |
+| 仅基线版发生 | 0.0882 | 电网未故障，A 故障，B 未故障 |
+| 行为改变的总概率 | 0.1764 | 双向差集之和 |
 
-## 四、双树案例与计算结果
+反例一把 `grid=false, train-a=false, train-b=true` 送入两版，结果为基线 `false`、修订 `true`。反例二把两路电源状态互换，结果为基线 `true`、修订 `false`。另一组把布尔表达式改写为等价形式，输出 `equivalent=true`，双向差集为空。 [样例请求](https://github.com/btlqql/moon-faultgraph/blob/main/examples/revision-review.json) · [独立穷举程序](https://github.com/btlqql/moon-faultgraph/blob/main/scripts/verify_revision.py)
 
-示例包含 PlantA、PlantB 两棵树，PlantA 下有私有组件 Pump。两棵树合计定义三个私有 `Power`，其初始值为 0.10、0.40、0.30。全局公开事件 `Grid` 的概率为 0.30。PlantA 的顶事件使用相对名 `Pump.Interlock`，PlantB 的顶事件使用绝对限定名 `PlantA.Power` 和 `PlantA.Pump.Power`。 [案例 XML](../examples/scoped-power.xml)
+## 五、标准目标、同类方案与适用范围
 
-PlantA 的组件 NAND 门概率为 `1−0.40×0.30=0.88`。顶事件使用 XOR，代入 PlantA.Power 的取值 `p` 后概率为 `p×(1−0.88)+(1−p)×0.88`。PlantB 的顶事件为三个独立事件的 NOR，概率为 `(1−0.30)×(1−p)×(1−0.40)`。假定的概率只用于示例演算。
+MEF 模型文档的校验目标限定为规范站公开的 `2.0.d-120-g703be91`，对应提交 `703be9127ef79fb91779cb4517aff2240995e2c4`。校验从官方入口 `mef/schema/mef.rnc` 加载全套引用语法，其中包含故障树、事件树、随机层、共因组和模型组织。报告层由标准另行描述，其局部格式不属于该模型入口。
 
-| 顶事件 | 覆盖前 | 仅将 PlantA.Power 改为 0.25 后重导入 | 素蕴含项数量 |
-| --- | ---: | ---: | ---: |
-| `PlantA.Top` | 0.804 | 0.690 | 3 |
-| `PlantB.Top` | 0.378 | 0.315 | 1 |
+语义执行接口 `moonfaultgraph-static-revision/1` 处理单文档里的静态布尔顶事件、组件作用域、固定概率和显式事件映射。统计分布、共因计算、事件树执行、跨文档包含和动态门超出当前执行范围。包含事件树的自制样例通过官方模型文档语法，进入静态修订时收到范围错误。设备概率和运行条件由使用者提供。本案例是模型核对，未使用现场可靠性测量。 [Open-PSA 规范](https://open-psa.github.io/mef/) · [冻结的上游语法](https://github.com/open-psa/mef/blob/703be9127ef79fb91779cb4517aff2240995e2c4/mef/schema/mef.rnc) · [校验范围](https://github.com/btlqql/moon-faultgraph/blob/main/docs/MEF_STANDARD.md)
 
-第二棵树的结果随之变化，证明它确实绑定了第一棵树的事件。三个同名事件在导出 XML 中仍各自对应一个定义，其他概率保持案例设定。概率方向由示例中的 XOR 和 NOR 逻辑决定。 [案例与计算复现](VALIDATION.md)
+| 相近项目 | 已核查能力 | 本次申报的不同工作流 |
+| --- | --- | --- |
+| MoonFault 0.3.0 | ROBDD、共享变量、素蕴含项、多树和组件作用域、部分概率表达式。 | 本次交付两版同序 BDD 比较、双向差集、可重放反例和引用路径报告。该判断以已核查的公开接口为范围。 |
+| SCRAM | 通用概率风险分析器，可读取 MEF，执行故障树分析并输出结果。 | 先前单版概率和素蕴含项已使用 SCRAM 复算。本轮修订证据使用独立 Python 从源模型枚举并核对两版及反例。 |
 
-## 五、验收与复现方式
+校验器与规范通过各自的上游分发，项目记录下载来源与 SHA-256。MoonBit 实现修订比较、作用域解析与风险差集。Python 负责编排规范校验、调用公开 CLI 和独立验算。 [MoonFault 公开源码](https://github.com/forey217/moonfault/tree/cb104ef9bf102f5319e92ab8945a19615a92973d) · [SCRAM](https://github.com/rakhimov/scram) · [Jing 20241231](https://central.sonatype.com/artifact/org.relaxng/jing/20241231)
 
-安装 MoonBit、Node.js 22 与 Python 3 后，从仓库根目录运行。工作目录中生成 JSON 报告和临时验证产物。
+## 六、验收与评委复现
+
+在已准备 MoonBit `1.0.0-rc1+3c0520448`、Node.js 22+、Python 3.10+ 和 Java 17 的环境中执行。首次复验下载冻结的规范及校验器，缓存校验通过后可离线重复运行。
 
 ```sh
+git clone https://github.com/btlqql/moon-faultgraph.git
+cd moon-faultgraph
 moon update
-moon test --target js --deny-warn
-moon run cmd/main --target js -- examples/scoped-power-plant-a.json
-moon run cmd/main --target js -- examples/scoped-power-plant-b.json
-python scripts/verify.py
+python -B scripts/review_revision.py examples/revision-review.json
+python -B scripts/verify_revision.py
+python -B scripts/verify_mef_standard.py
 ```
 
-Windows 本地的 MoonBit 测试在 JavaScript、Wasm 和 Wasm GC 各通过 18 项。新测例覆盖 XOR/NAND/NOR 原标签往返、跨树循环、同名与错误路径、类型检查、XML 转义及资源上限。独立真值表脚本检查 64 组共享变量模型，其中 40 组也用于最小割集、区间及修复回归。原有供电评审样例保留，仍可对比 0.1540、0.0788 和 0.1036。 [自动验证说明](VALIDATION.md) · [旧评审请求](../examples/power-design-review.json)
+1. 打开修订报告中的 `identities` 及 `baseline_bindings`、`revision_bindings`。核对哪一列车的 `Power` 被顶事件间接引用。
+2. 比较两版的 0.118 与各 0.0882 的双向差集。用两组反例赋值分别重放基线与修订。
+3. 跑独立验算。对 96 组固定生成的源 XML 模型对逐赋值对比等价性、方向差集、概率与反例，同时验证非法身份表。再核查 MEF 语法通过、语法拒绝和进入静态执行后被拒绝的三条路径。
 
-SCRAM 对照使用固定版本 0.16.2。脚本对比原 XML 和导出 XML 的结构，并逐顶事件核对概率和有符号素蕴含项。对纯 NOR 的 `PlantB.Top`，MoonFaultGraph 的强制发生与强制不发生结果由独立真值表核验。SCRAM 在该顶事件报告的部分重要度与强制状态口径有差异，报告保留两套数值。其余案例继续对照 SCRAM 报告中的有限 DIF、RAW、RRW。 [对照脚本](../scripts/verify_scram.py) · [SCRAM 对照附件](https://github.com/btlqql/moon-faultgraph/releases/download/v0.5.0/scram-comparison.json)
-
-## 六、适用边界与交付入口
-
-互操作范围为静态 MEF 子集，支持固定概率以及共享或独立的基础事件。现阶段的输入边界包括动态门、参数概率表达式、概率分布、共因失效组和外部引用。程序按文档限制 XML 深度、组件、定义、事件与编译门数量。实际评审需依据设备数据和任务周期校准模型。 [当前支持范围](../README.md) · [技术验证及限制](VALIDATION.md)
-
-提交材料包含版本源代码、运行命令、两树输入、结构往返检查与数值对照。GitHub 标签记录和 MoonCakes 包对应申报版本。 [GitHub 版本](https://github.com/btlqql/moon-faultgraph/releases/tag/v0.5.0) · [版本提交历史](https://github.com/btlqql/moon-faultgraph/commits/v0.5.0/) · [MoonCakes 模块入口](https://mooncakes.io/docs/btlqql/moon_faultgraph@0.5.0)
+此前交付的单版分析有 64 组独立模型对照，本轮继续运行。相关证据包括输入文件、修订报告和仓库中可运行的命令。 [独立修订验算](https://github.com/btlqql/moon-faultgraph/blob/main/scripts/verify_revision.py) · [标准验算程序](https://github.com/btlqql/moon-faultgraph/blob/main/scripts/verify_mef_standard.py)

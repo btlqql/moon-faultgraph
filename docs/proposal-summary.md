@@ -1,36 +1,25 @@
-# MoonFaultGraph 项目申报书
+# MoonFaultGraph 一页项目说明
 
-**0.5.0 · 面向供电与联锁评审的多树 MEF 互操作工具**
+**0.6.0 · Open-PSA MEF 故障树修订审查与反例复核**
 
-参赛账号 btlqql，核心实现语言 MoonBit，开源许可证 Apache-2.0。
+参赛账号 `btlqql`。项目以 MoonBit 实现核心，代码采用 Apache-2.0。 [GitHub](https://github.com/btlqql/moon-faultgraph) · [公开 CI](https://github.com/btlqql/moon-faultgraph/actions)
 
-## 实际用途
+## 解决的问题
 
-系统设计人员收到一份包含多个设备和联锁组件的故障树文档时，需要分清哪些故障是跨系统共享的，哪些只是同名。MoonFaultGraph 读入这类 Open-PSA MEF 模型，按指定顶事件计算概率、重要度与有符号素蕴含项，并导出调整参数后的原结构 XML，供团队复核。
+同一套供电或联锁设备的故障树会随组件迁移、表达式重构和设备改名反复修订。即使两版顶事件概率相同，触发顶事件的故障组合仍可能变化。可靠性工程师可以提交两版 MEF、指定顶事件并填写完整路径的事件对应表，核查修订是否改变行为。
 
-## 对应复审意见的修改
+## 交付与独立贡献
 
-| 审核关注点 | 0.5.0 交付 |
-| --- | --- |
-| 单棵平面树 | 同一 XML 导入多棵故障树和嵌套组件，按公开名或完整路径选择顶事件。 |
-| 缺少异或等静态门 | 导入、计算和导出 XOR、NAND、NOR，导出保留原门标签。 |
-| 缺少限定名与往返证明 | 支持公开短名、相对路径和完整限定名，并保留私有同名事件的独立身份。逐节点检查导出结构，对同一导出文件的两个顶事件重新分析。 |
+程序用同一事件身份和顺序编译两版约简 BDD，判定布尔等价，计算仅基线发生和仅修订发生的两个差集，并输出绑定路径与可重放反例。已有 MoonFault 提供故障树分析和组件作用域解析，本次申请的增量是从两份文档审查同一顶事件的修订行为。 [修订核心](https://github.com/btlqql/moon-faultgraph/blob/main/revision.mbt) · [MoonFault](https://github.com/forey217/moonfault/tree/cb104ef9bf102f5319e92ab8945a19615a92973d)
 
-## 可复算的往返案例
+交换校验采用冻结版 Open-PSA MEF `2.0.d-120-g703be91` 的完整模型文档语法，分别核验两份 XML 并记录 SHA-256。语义执行范围为 `moonfaultgraph-static-revision/1` 静态顶事件。事件树范例通过官方语法，但进入静态修订接口后得到范围诊断。 [标准口径及复验](https://github.com/btlqql/moon-faultgraph/blob/main/docs/MEF_STANDARD.md)
 
-案例仅把 `PlantA.Power` 从 0.10 调至 0.25。XML 保留同名的 `PlantA.Pump.Power` 和 `PlantB.Power`。第二棵树直接引用变更事件，因此两棵树的结果都变化。
+## 评审复现
 
-| 顶事件 | 原模型概率 | 导出后重导入 | 有符号素蕴含项 |
-| --- | ---: | ---: | ---: |
-| `PlantA.Top` | 0.804 | 0.690 | 3 |
-| `PlantB.Top` | 0.378 | 0.315 | 1 |
-
-示例使用固定假设概率。工具支持静态故障树和独立基础变量。对照脚本用 SCRAM 0.16.2 逐顶事件核对原模型与导出模型的概率和带符号项。纯 NOR 的强制状态重要度另用独立真值表验证。 [模型输入](../examples/scoped-power.xml) · [验证说明](VALIDATION.md)
+供电样例的总风险均为 0.118。组件移动改变 `Power` 的实际绑定，双向差集各为 0.0882，程序输出两组反例。另有等价重构、96 对独立穷举模型、身份映射负例和标准校验负例。示例概率为演算设定。 [公开样例](https://github.com/btlqql/moon-faultgraph/blob/main/examples/revision-review.json)
 
 ```sh
-moon update
-moon run cmd/main --target js -- examples/scoped-power-plant-a.json
-moon run cmd/main --target js -- examples/scoped-power-plant-b.json
+python -B scripts/review_revision.py examples/revision-review.json
+python -B scripts/verify_revision.py
+python -B scripts/verify_mef_standard.py
 ```
-
-[GitHub 仓库](https://github.com/btlqql/moon-faultgraph) · [SCRAM 对照附件入口](https://github.com/btlqql/moon-faultgraph/releases/download/v0.5.0/scram-comparison.json) · [MoonCakes 版本入口](https://mooncakes.io/docs/btlqql/moon_faultgraph@0.5.0)
