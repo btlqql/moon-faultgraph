@@ -1,0 +1,188 @@
+"""Independent exhaustive oracle for revision audit. Python stdlib only.
+
+Truth is evaluated from generated source formulas, not MoonBit BDDs or reports.
+All generated XML is synthetic and can be redistributed under this repository's license.
+"""
+from __future__ import annotations
+
+import copy
+import itertools
+import json
+import math
+import os
+from pathlib import Path
+import random
+import subprocess
+from xml.sax.saxutils import escape
+
+ROOT = Path(__file__).resolve().parents[1]
+WORK = ROOT / "_build" / "revision-oracle"
+WORK.mkdir(parents=True, exist_ok=True)
+MOON = os.environ.get("MOON_BIN", "moon")
+RNG = random.Random(20261207)
+
+
+def run(request, expected=True):
+    path = WORK / "request.json"
+    path.write_text(json.dumps(request), encoding="utf-8")
+    process = subprocess.run(
+        ["node", str(ROOT / "_build/js/debug/build/cmd/main/main.js"), str(path)],
+        cwd=ROOT, text=True, encoding="utf-8", capture_output=True,
+    )
+    result = json.loads(process.stdout)
+    assert result["ok"] == expected and (process.returncode == 0) == expected, (result, process.stderr)
+    return result
+
+
+def formula_tree(variables):
+    nodes = [("event", i) for i in variables]
+    for _ in range(12):
+        op = RNG.choice(("and", "or", "not", "xor", "nand", "nor", "atleast"))
+        a, b = RNG.randrange(len(nodes)), RNG.randrange(len(nodes))
+        nodes.append((op, a) if op == "not" else (op, a, b, RNG.choice((1, 2))))
+    return nodes
+
+
+def truth(nodes, assignment):
+    result = []
+    for node in nodes:
+        op, a, *rest = node
+        if op == "event":
+            value = assignment[a]
+        elif op == "not":
+            value = not result[a]
+        else:
+            b, threshold = rest
+            left, right = result[a], result[b]
+            value = {
+                "and": left and right, "or": left or right,
+                "xor": left != right, "nand": not (left and right),
+                "nor": not (left or right), "atleast": int(left) + int(right) >= threshold,
+            }[op]
+        result.append(value)
+    return result[-1]
+
+
+def write_model(name, variables, nodes):
+    declaration_order = list(variables)
+    RNG.shuffle(declaration_order)
+    declarations = [f'<define-basic-event name="E{i}" role="private"><float value="0.5"/></define-basic-event>'
+                    for i in declaration_order]
+    for index, node in enumerate(nodes):
+        op, a, *rest = node
+        if op == "event":
+            body = f'<basic-event name="E{a}"/>'
+        elif op == "not":
+            body = f'<not><gate name="G{a}"/></not>'
+        else:
+            b, threshold = rest
+            attr = f' min="{threshold}"' if op == "atleast" else ""
+            body = f'<{op}{attr}><gate name="G{a}"/><gate name="G{b}"/></{op}>'
+        declarations.append(f'<define-gate name="G{index}" role="private">{body}</define-gate>')
+    declarations.append(f'<define-gate name="Top" role="private"><gate name="G{len(nodes)-1}"/></define-gate>')
+    path = WORK / f"{name}.xml"
+    path.write_text(f'<opsa-mef><define-fault-tree name="{escape(name)}">' + "".join(declarations)
+                    + "</define-fault-tree></opsa-mef>", encoding="utf-8")
+    return {"mef": path.name, "top": f"{name}.Top"}
+
+
+subprocess.run([MOON, "build", "--target", "js", "--deny-warn"], cwd=ROOT, check=True)
+summary = []
+for case in range(96):
+    count = RNG.randrange(1, 7)
+    universe = list(range(count))
+    left_vars = [i for i in universe if RNG.random() < .75] or [universe[0]]
+    right_vars = [i for i in universe if i not in left_vars or RNG.random() < .75] or [universe[-1]]
+    left_nodes = formula_tree(left_vars)
+    if case % 3 == 0:
+        right_vars = left_vars.copy()
+        right_nodes = left_nodes.copy()
+    else:
+        right_nodes = formula_tree(right_vars)
+    identities = sorted(set(left_vars + right_vars))
+    probabilities = {i: RNG.choice((0.0, .03, .2, .5, .8, 1.0)) for i in identities}
+    order = identities.copy()
+    RNG.shuffle(order)
+    review = {
+        "profile": "moonfaultgraph-static-revision/1",
+        "baseline": write_model("Baseline", left_vars, left_nodes),
+        "revision": write_model("Revision", right_vars, right_nodes),
+        "identities": [{"id": f"physical-{i}", "baseline": f"Baseline.E{i}" if i in left_vars else None,
+                        "revision": f"Revision.E{i}" if i in right_vars else None,
+                        "probability": probabilities[i]} for i in order],
+    }
+    report = run({"revision_review": review})
+    sums = dict(baseline_probability=0.0, revision_probability=0.0, added_probability=0.0,
+                removed_probability=0.0, changed_probability=0.0)
+    differences = False
+    for bits in itertools.product((False, True), repeat=len(identities)):
+        assignment = dict(zip(identities, bits))
+        old, new = truth(left_nodes, assignment), truth(right_nodes, assignment)
+        weight = math.prod(probabilities[i] if assignment[i] else 1 - probabilities[i] for i in identities)
+        for key, condition in zip(sums, (old, new, new and not old, old and not new, old != new)):
+            if condition:
+                sums[key] += weight
+        differences |= old != new
+    assert report["equivalent"] == (not differences), (case, report)
+    for key, expected in sums.items():
+        assert math.isclose(report[key], expected, abs_tol=1e-12), (case, key, report[key], expected)
+    assert math.isclose(report["revision_probability"] - report["baseline_probability"],
+                        report["added_probability"] - report["removed_probability"], abs_tol=1e-12)
+    for key, desired in (("added_counterexample", (False, True)), ("removed_counterexample", (True, False))):
+        witness = report[key]
+        exists = any((truth(left_nodes, dict(zip(identities, bits))),
+                      truth(right_nodes, dict(zip(identities, bits)))) == desired
+                     for bits in itertools.product((False, True), repeat=len(identities)))
+        assert (witness is not None) == exists, (case, key)
+        if witness:
+            assignment = {int(row["id"].split("-")[-1]): row["occurs"] for row in witness["assignment"]}
+            assert (truth(left_nodes, assignment), truth(right_nodes, assignment)) == desired
+            assert (witness["baseline_top"], witness["revision_top"]) == desired
+    summary.append({"case": case, "variables": len(identities), "equivalent": report["equivalent"]})
+
+# Scope drift: unchanged scalar risk is not a proof of logical equivalence.
+review = json.loads((ROOT / "examples/revision-review.json").read_text(encoding="utf-8"))
+for side in ("baseline", "revision"):
+    review["revision_review"][side]["mef"] = str(ROOT / "examples" / review["revision_review"][side]["mef"])
+report = run(review)
+assert not report["equivalent"]
+assert math.isclose(report["baseline_probability"], .118)
+assert math.isclose(report["revision_probability"], .118)
+assert math.isclose(report["added_probability"], .0882)
+assert math.isclose(report["removed_probability"], .0882)
+assert any(b["reference"] == "Power" and b["resolved_path"] == "Plant.TrainA.Power" for b in report["baseline_bindings"])
+assert any(b["reference"] == "Power" and b["resolved_path"] == "Plant.TrainB.Power" for b in report["revision_bindings"])
+(WORK / "scope-drift-report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+equivalent = copy.deepcopy(review)
+equivalent["revision_review"]["revision"]["mef"] = str(ROOT / "examples/revision-equivalent.xml")
+assert run(equivalent)["equivalent"]
+
+# Identity assumptions must be explicit and complete. Invalid maps fail closed.
+invalid = []
+for field, value in (("baseline", "Plant.*.Power"), ("revision", "Power")):
+    bad = copy.deepcopy(review)
+    bad["revision_review"]["identities"][1][field] = value
+    invalid.append(bad)
+bad = copy.deepcopy(review)
+bad["revision_review"]["identities"].pop()
+invalid.append(bad)
+bad = copy.deepcopy(review)
+bad["revision_review"]["identities"].append(copy.deepcopy(bad["revision_review"]["identities"][1]))
+invalid.append(bad)
+bad = copy.deepcopy(review)
+bad["revision_review"]["identities"][1]["revision"] = "Plant.TrainB.Power"
+invalid.append(bad)
+bad = copy.deepcopy(review)
+bad["revision_review"]["profile"] = "moonfaultgraph-static-revision/2"
+invalid.append(bad)
+bad = copy.deepcopy(review)
+bad["revision_review"]["auto_match"] = True
+invalid.append(bad)
+for request in invalid:
+    run(request, expected=False)
+
+result = {"seed": 20261207, "generated_cases": summary, "invalid_identity_requests": len(invalid),
+          "scope_drift": {key: report[key] for key in ("equivalent", "baseline_probability", "revision_probability",
+                                                     "added_probability", "removed_probability", "changed_probability")}}
+(WORK / "comparison.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
+print(f"Verified {len(summary)} independent truth tables, directional witnesses, scoped drift, equivalent rewrite and {len(invalid)} rejected maps.")
