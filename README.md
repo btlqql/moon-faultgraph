@@ -1,6 +1,23 @@
-# MoonFaultGraph 0.5.0
+# MoonFaultGraph 0.6.0
 
-MoonFaultGraph 是一个 MoonBit 静态故障树分析工具。系统设计人员可以导入 Open-PSA MEF XML，检查跨组件、跨故障树的事件引用，计算顶事件概率、重要度和有符号素蕴含项，并导出修改概率后的原结构模型。
+MoonFaultGraph 用于审查故障树模型修订。它先检查两份 MEF XML 是否符合固定版本的官方完整模型文档语法，再在显式事件身份对应下，判断选定顶事件是否对所有状态等价，计算新增和消除的风险区域，并给出可重放反例及作用域引用证据。
+
+## 审查一次组件移动
+
+使用 MoonBit `1.0.0-rc1+3c0520448`、Node.js 22+、Python 3.10+ 和 Java 17，在仓库根目录执行：
+
+```sh
+moon update
+python -B scripts/review_revision.py examples/revision-review.json
+```
+
+示例将 `Trip` 门从 `TrainA` 移到 `TrainB`，门内的短名 `Power` 随作用域改为引用另一个物理事件。两个电源的概率均为 0.1，修改前后的顶事件概率也同为 0.118，但两个逻辑并不等价。报告分别给出 0.0882 的新增和消除风险，变化区域总概率为 0.1764。新增风险的反例为电网正常、A 电源正常、B 电源故障；反向状态复现消除区域。输入是自行编写的回归案例，数值不代表真实设施评估。 [请求](examples/revision-review.json) · [原模型](examples/revision-baseline.xml) · [修订模型](examples/revision-scope-drift.xml)
+
+把请求的修订文件改成 `revision-equivalent.xml`，报告将判定等价。该文件使用德摩根律改写公式，XML 结构不同，Boolean 行为相同。
+
+每个身份条目必须明确列出两侧的完整声明路径和共同分析概率。新增或删除的事件在另一侧写 `null`。路径覆盖两份文档中的全部基础事件，每侧禁止重复绑定，不提供短名或通配符自动配对。事件身份是用户提供的评审前提，工具不能确认两个声明是否对应现实中的同一部件。声明概率和共同分析概率分栏输出，概率为零也不会使逻辑反例消失。 [修订契约与标准范围](docs/REVISION_REVIEW.md)
+
+标准入口使用官方 `2.0.d-120-g703be91` 完整模型文档 RNC；静态 Boolean 解释范围单独固定为 `moonfaultgraph-static-revision/1`。事件树等合法标准结构可以通过语法层，随后在静态解释层被明确拒绝。直接运行 `moon run cmd/main --target js -- examples/revision-review.json` 只执行静态语义部分，供已有输入校验的调用者使用。 [官方标准冻结与验证](docs/MEF_STANDARD.md)
 
 ## 分析包含多棵树的 MEF
 
@@ -53,9 +70,11 @@ moon run cmd/main --target js -- examples/power-design-review.json
 ## 安装与测试
 
 ```sh
-moon add btlqql/moon_faultgraph@0.5.0
+moon add btlqql/moon_faultgraph@0.6.0
 moon test --target js --deny-warn
 python scripts/verify.py
+python scripts/verify_revision.py
+python -B scripts/verify_mef_standard.py
 ```
 
-核心分析 API 为 `btlqql/moon_faultgraph`，MEF API 为 `btlqql/moon_faultgraph/mef`。XML 读写复用 Milky2018/xml，作用域解析、BDD 和风险计算由 MoonBit 实现。 [MoonCakes 版本入口](https://mooncakes.io/docs/btlqql/moon_faultgraph@0.5.0) · [验证说明](docs/VALIDATION.md) · [报名版](docs/proposal-summary.md) · [完整申报书](docs/proposal.md) · [来源与许可](THIRD_PARTY.md)
+核心分析 API 为 `btlqql/moon_faultgraph`，MEF API 为 `btlqql/moon_faultgraph/mef`。XML 读写复用 Milky2018/xml，作用域解析、公共身份空间的 BDD 比较、差集概率和反例由 MoonBit 实现。Python 入口负责固定官方语法校验和文件快照。 [MoonCakes 模块](https://mooncakes.io/docs/btlqql/moon_faultgraph) · [验证说明](docs/VALIDATION.md) · [报名版](docs/proposal-summary.md) · [完整申报书](docs/proposal.md) · [来源与许可](THIRD_PARTY.md)
