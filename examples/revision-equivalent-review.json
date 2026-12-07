@@ -1,0 +1,12 @@
+{
+  "revision_review": {
+    "profile": "moonfaultgraph-static-revision/1",
+    "baseline": {"mef": "revision-baseline.xml", "top": "Plant.Top"},
+    "revision": {"mef": "revision-equivalent.xml", "top": "Plant.Top"},
+    "identities": [
+      {"id": "grid", "baseline": "Grid", "revision": "Grid", "probability": 0.02},
+      {"id": "train-a", "baseline": "Plant.TrainA.Power", "revision": "Plant.TrainA.Power", "probability": 0.1},
+      {"id": "train-b", "baseline": "Plant.TrainB.Power", "revision": "Plant.TrainB.Power", "probability": 0.1}
+    ]
+  }
+}
