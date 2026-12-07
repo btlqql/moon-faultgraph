@@ -6,6 +6,7 @@ pub struct StaticModel {
   top : String
   priv document : String
   priv event_paths : Array[String]
+  priv reference_bindings : Array[ReferenceBinding]
 }
 
 ///|
@@ -18,6 +19,7 @@ priv struct Resolver {
   events : Array[String]
   event_paths : Array[String]
   probabilities : Array[Double]
+  bindings : Array[ReferenceBinding]
 }
 
 ///|
@@ -149,6 +151,14 @@ fn Resolver::formula(
         raise InvalidModel("unresolved event " + name + " in " + context.scope)
       }
       let target = self.scopes.definitions[path]
+      self.bindings.push({
+        context: qualified_name(context.scope, context.node.name()),
+        scope: context.scope,
+        reference: name,
+        requested_kind: node.tag,
+        resolved_path: path,
+        resolved_kind: target.node.tag,
+      })
       if target.node.tag == "define-gate" && target.tree == context.tree {
         self.referenced[path] = true
       }
@@ -181,7 +191,7 @@ fn Resolver::formula(
         if count.contains("_") {
           raise InvalidModel("invalid atleast threshold")
         }
-        let k = @string.parse_int(count.trim(), base=10) catch {
+        let k = @string.parse_int(count.trim(), radix=10) catch {
           _ => raise InvalidModel("invalid atleast threshold")
         }
         if k < 1 || k > inputs.length() {
@@ -232,6 +242,7 @@ pub fn parse_static(source : String, top? : String) -> StaticModel raise {
     events: [],
     event_paths: [],
     probabilities: [],
+    bindings: [],
   }
   for name, _ in scopes.definitions {
     ignore(resolver.resolve(name, 0))
@@ -268,7 +279,29 @@ pub fn parse_static(source : String, top? : String) -> StaticModel raise {
     top: scopes.definitions[selected].id,
     document: source,
     event_paths: resolver.event_paths,
+    reference_bindings: resolver.bindings,
   }
+}
+
+///|
+/// Original spelling and the exact scoped declaration selected by the resolver.
+pub struct ReferenceBinding {
+  context : String
+  scope : String
+  reference : String
+  requested_kind : String
+  resolved_path : String
+  resolved_kind : String
+}
+
+///|
+pub fn StaticModel::basic_event_paths(self : StaticModel) -> Array[String] {
+  self.event_paths.copy()
+}
+
+///|
+pub fn StaticModel::bindings(self : StaticModel) -> Array[ReferenceBinding] {
+  self.reference_bindings.copy()
 }
 
 ///|

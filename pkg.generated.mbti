@@ -2,7 +2,7 @@
 package "btlqql/moon_faultgraph"
 
 // Values
-pub fn compile(Array[Gate], Int, node_limit? : Int) -> FaultGraph raise GraphError
+pub fn compile(Array[Gate], Int32, node_limit? : Int32) -> FaultGraph raise GraphError
 
 // Errors
 pub(all) suberror GraphError {
@@ -13,7 +13,7 @@ pub(all) suberror GraphError {
 
 // Types and methods
 pub(all) struct EventImportance {
-  event : Int
+  event : Int32
   forced_failed : Double
   forced_working : Double
   birnbaum : Double
@@ -24,30 +24,33 @@ pub(all) struct EventImportance {
 
 pub struct FaultGraph {
   nodes : Array[Node]
-  root : Int
-  variables : Int
+  root : Int32
+  variables : Int32
   coherent : Bool
 }
-pub fn FaultGraph::conditioned_probability(Self, Array[Double], Array[Int]) -> Double raise GraphError
+pub fn FaultGraph::compare_revision(Self, Self, Array[Int32], Array[Int32], Int32, node_limit? : Int32) -> RevisionDelta raise GraphError
+pub fn FaultGraph::conditioned_probability(Self, Array[Double], Array[Int32]) -> Double raise GraphError
+pub fn FaultGraph::evaluate(Self, Array[Bool]) -> Bool raise GraphError
 pub fn FaultGraph::event_importance(Self, Array[Double]) -> Array[EventImportance] raise GraphError
 pub fn FaultGraph::importance(Self, Array[Double]) -> Array[Double] raise GraphError
-pub fn FaultGraph::minimal_cut_sets(Self, limit? : Int) -> Array[Array[Int]] raise GraphError
+pub fn FaultGraph::minimal_cut_sets(Self, limit? : Int32) -> Array[Array[Int32]] raise GraphError
 pub fn FaultGraph::mitigations(Self, Array[Double]) -> Array[Mitigation] raise GraphError
-pub fn FaultGraph::node_count(Self) -> Int
-pub fn FaultGraph::prime_implicants(Self, limit? : Int) -> Array[Array[Int]] raise GraphError
+pub fn FaultGraph::node_count(Self) -> Int32
+pub fn FaultGraph::prime_implicants(Self, limit? : Int32) -> Array[Array[Int32]] raise GraphError
 pub fn FaultGraph::probability(Self, Array[Double]) -> Double raise GraphError
 pub fn FaultGraph::probability_range(Self, Array[Double], Array[Double]) -> ProbabilityRange raise GraphError
+pub fn FaultGraph::satisfying_assignment(Self) -> Array[Bool]?
 
 pub(all) enum Gate {
-  Event(Int)
-  And(Int, Int)
-  Or(Int, Int)
-  Not(Int)
-  Vote(Int, Array[Int])
+  Event(Int32)
+  And(Int32, Int32)
+  Or(Int32, Int32)
+  Not(Int32)
+  Vote(Int32, Array[Int32])
 }
 
 pub(all) struct Mitigation {
-  event : Int
+  event : Int32
   reduction : Double
   remaining_probability : Double
 }
@@ -57,6 +60,13 @@ type Node
 pub(all) struct ProbabilityRange {
   lower : Double
   upper : Double
+}
+
+pub struct RevisionDelta {
+  equivalent : Bool
+  added : FaultGraph
+  removed : FaultGraph
+  changed : FaultGraph
 }
 
 pub(all) enum RiskRatio {

@@ -14,6 +14,15 @@ pub(all) suberror MefError {
 }
 
 // Types and methods
+pub struct ReferenceBinding {
+  context : String
+  scope : String
+  reference : String
+  requested_kind : String
+  resolved_path : String
+  resolved_kind : String
+}
+
 pub struct StaticModel {
   graph : @moon_faultgraph.FaultGraph
   events : Array[String]
@@ -21,7 +30,9 @@ pub struct StaticModel {
   top : String
   // private fields
 }
-pub fn StaticModel::basic_event_index(Self, String) -> Int?
+pub fn StaticModel::basic_event_index(Self, String) -> Int32?
+pub fn StaticModel::basic_event_paths(Self) -> Array[String]
+pub fn StaticModel::bindings(Self) -> Array[ReferenceBinding]
 pub fn StaticModel::to_xml(Self, probabilities? : Array[Double]) -> String raise
 
 // Type aliases
