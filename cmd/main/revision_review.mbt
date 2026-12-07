@@ -35,21 +35,119 @@ fn revision_model(
 }
 
 ///|
+fn binding_detail(binding : @mef.ReferenceBinding) -> Json {
+  Json::object({
+    "context": Json(binding.context),
+    "formula_path": Json(binding.formula_path),
+    "scope": Json(binding.scope),
+    "reference": Json(binding.reference),
+    "requested_kind": Json(binding.requested_kind),
+    "resolved_path": Json(binding.resolved_path),
+    "resolved_kind": Json(binding.resolved_kind),
+  })
+}
+
+///|
 fn binding_report(model : @mef.StaticModel) -> Json {
-  Json(
-    model
-    .bindings()
-    .map(fn(binding) {
-      Json::object({
-        "context": Json(binding.context),
-        "scope": Json(binding.scope),
-        "reference": Json(binding.reference),
-        "requested_kind": Json(binding.requested_kind),
-        "resolved_path": Json(binding.resolved_path),
-        "resolved_kind": Json(binding.resolved_kind),
-      })
-    }),
-  )
+  Json(model.bindings().map(binding_detail))
+}
+
+///|
+fn bound_identity(
+  binding : @mef.ReferenceBinding,
+  paths : Array[String],
+  mapping : Array[Int32],
+  identities : Array[String],
+) -> String? {
+  if binding.resolved_kind == "define-basic-event" {
+    for index, path in paths {
+      if path == binding.resolved_path {
+        return Some(identities[mapping[index]])
+      }
+    }
+  }
+  None
+}
+
+///|
+fn identity_json(value : String?) -> Json {
+  match value {
+    Some(value) => Json(value)
+    None => Json::null()
+  }
+}
+
+///|
+fn binding_changes(
+  old : @mef.StaticModel,
+  new : @mef.StaticModel,
+  old_map : Array[Int32],
+  new_map : Array[Int32],
+  identities : Array[String],
+) -> Json {
+  let previous = old.bindings()
+  let current = new.bindings()
+  let old_paths = old.basic_event_paths()
+  let new_paths = new.basic_event_paths()
+  let current_sites : Map[(String, String), @mef.ReferenceBinding] = Map([])
+  let seen : Map[(String, String), Bool] = Map([])
+  let changes : Array[Json] = []
+  for binding in current {
+    current_sites[(binding.context, binding.formula_path)] = binding
+  }
+  for before in previous {
+    let site = (before.context, before.formula_path)
+    seen[site] = true
+    let before_identity = bound_identity(before, old_paths, old_map, identities)
+    match current_sites.get(site) {
+      None =>
+        changes.push(
+          Json::object({
+            "change": Json("removed_site"),
+            "baseline": binding_detail(before),
+            "revision": Json::null(),
+            "baseline_identity": identity_json(before_identity),
+            "revision_identity": Json::null(),
+          }),
+        )
+      Some(after) => {
+        let after_identity = bound_identity(
+          after, new_paths, new_map, identities,
+        )
+        if before.reference != after.reference ||
+          before.requested_kind != after.requested_kind ||
+          before.resolved_path != after.resolved_path ||
+          before.resolved_kind != after.resolved_kind ||
+          before_identity != after_identity {
+          changes.push(
+            Json::object({
+              "change": Json("changed_site"),
+              "baseline": binding_detail(before),
+              "revision": binding_detail(after),
+              "baseline_identity": identity_json(before_identity),
+              "revision_identity": identity_json(after_identity),
+            }),
+          )
+        }
+      }
+    }
+  }
+  for after in current {
+    if !seen.contains((after.context, after.formula_path)) {
+      changes.push(
+        Json::object({
+          "change": Json("added_site"),
+          "baseline": Json::null(),
+          "revision": binding_detail(after),
+          "baseline_identity": Json::null(),
+          "revision_identity": identity_json(
+            bound_identity(after, new_paths, new_map, identities),
+          ),
+        }),
+      )
+    }
+  }
+  Json(changes)
 }
 
 ///|
@@ -196,6 +294,7 @@ fn run_revision_review(review : Json, request_path : String) -> Json raise {
     "identities": Json(identity_report),
     "baseline_bindings": binding_report(old),
     "revision_bindings": binding_report(new),
+    "binding_changes": binding_changes(old, new, old_map, new_map, names),
     "baseline_probability": Json(baseline_p),
     "revision_probability": Json(revision_p),
     "added_probability": Json(delta.added.probability(probabilities)),

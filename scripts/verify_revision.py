@@ -152,10 +152,64 @@ assert math.isclose(report["added_probability"], .0882)
 assert math.isclose(report["removed_probability"], .0882)
 assert any(b["reference"] == "Power" and b["resolved_path"] == "Plant.TrainA.Power" for b in report["baseline_bindings"])
 assert any(b["reference"] == "Power" and b["resolved_path"] == "Plant.TrainB.Power" for b in report["revision_bindings"])
+changes = report["binding_changes"]
+assert len(changes) == 3
+assert any(change["change"] == "changed_site" and
+           change["baseline"]["context"] == change["revision"]["context"] == "Plant.Top" and
+           change["baseline"]["resolved_path"] == "Plant.TrainA.Trip" and
+           change["revision"]["resolved_path"] == "Plant.TrainB.Trip" for change in changes)
+assert any(change["change"] == "removed_site" and change["baseline_identity"] == "train-a" for change in changes)
+assert any(change["change"] == "added_site" and change["revision_identity"] == "train-b" for change in changes)
 (WORK / "scope-drift-report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
 equivalent = copy.deepcopy(review)
 equivalent["revision_review"]["revision"]["mef"] = str(ROOT / "examples/revision-equivalent.xml")
 assert run(equivalent)["equivalent"]
+
+# A local declaration shadows a public event without changing the spelling or
+# reference position. The paired audit must reveal the changed physical identity.
+shadow_before = '''<opsa-mef><define-fault-tree name="T">
+<define-gate name="Top"><basic-event name="Power"/></define-gate>
+<define-component name="Backup" role="private"><define-basic-event name="Power"><float value="0.1"/></define-basic-event></define-component>
+</define-fault-tree><model-data><define-basic-event name="Power"><float value="0.1"/></define-basic-event></model-data></opsa-mef>'''
+shadow_after = '''<opsa-mef><define-fault-tree name="T">
+<define-gate name="Top"><basic-event name="Power"/></define-gate>
+<define-basic-event name="Power" role="private"><float value="0.1"/></define-basic-event>
+</define-fault-tree><model-data><define-basic-event name="Power"><float value="0.1"/></define-basic-event></model-data></opsa-mef>'''
+(WORK / "shadow-before.xml").write_text(shadow_before, encoding="utf-8")
+(WORK / "shadow-after.xml").write_text(shadow_after, encoding="utf-8")
+shadow = {"revision_review": {
+    "profile": "moonfaultgraph-static-revision/1",
+    "baseline": {"mef": "shadow-before.xml", "top": "T.Top"},
+    "revision": {"mef": "shadow-after.xml", "top": "T.Top"},
+    "identities": [
+        {"id": "source-a", "baseline": "Power", "revision": "Power", "probability": .1},
+        {"id": "source-b", "baseline": "T.Backup.Power", "revision": "T.Power", "probability": .1},
+    ],
+}}
+shadow_report = run(shadow)
+assert not shadow_report["equivalent"]
+assert len(shadow_report["binding_changes"]) == 1
+changed = shadow_report["binding_changes"][0]
+assert changed["change"] == "changed_site"
+assert changed["baseline"]["formula_path"] == changed["revision"]["formula_path"] == "formula"
+assert changed["baseline"]["reference"] == changed["revision"]["reference"] == "Power"
+assert changed["baseline_identity"] == "source-a" and changed["revision_identity"] == "source-b"
+
+# A declaration rename is a changed reference site, not an identity change.
+(WORK / "renamed.xml").write_text(shadow_before.replace('name="Power"', 'name="Supply"'), encoding="utf-8")
+renamed = copy.deepcopy(shadow)
+renamed["revision_review"]["revision"]["mef"] = "renamed.xml"
+renamed["revision_review"]["identities"][0]["revision"] = "Supply"
+renamed["revision_review"]["identities"][1]["revision"] = "T.Backup.Supply"
+renamed_report = run(renamed)
+assert renamed_report["equivalent"]
+assert len(renamed_report["binding_changes"]) == 1
+assert renamed_report["binding_changes"][0]["baseline_identity"] == "source-a"
+assert renamed_report["binding_changes"][0]["revision_identity"] == "source-a"
+unchanged = copy.deepcopy(shadow)
+unchanged["revision_review"]["revision"] = copy.deepcopy(unchanged["revision_review"]["baseline"])
+unchanged["revision_review"]["identities"][1]["revision"] = "T.Backup.Power"
+assert run(unchanged)["binding_changes"] == []
 
 # Identity assumptions must be explicit and complete. Invalid maps fail closed.
 invalid = []
@@ -182,7 +236,9 @@ for request in invalid:
     run(request, expected=False)
 
 result = {"seed": 20261207, "generated_cases": summary, "invalid_identity_requests": len(invalid),
+          "paired_binding_audit": {"moved_gate": True, "same_spelling_shadow": True,
+                                   "identity_preserving_rename": True, "unchanged_empty": True},
           "scope_drift": {key: report[key] for key in ("equivalent", "baseline_probability", "revision_probability",
                                                      "added_probability", "removed_probability", "changed_probability")}}
 (WORK / "comparison.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
-print(f"Verified {len(summary)} independent truth tables, directional witnesses, scoped drift, equivalent rewrite and {len(invalid)} rejected maps.")
+print(f"Verified {len(summary)} independent truth tables, witnesses, paired binding changes, scoped drift, equivalent rewrite and {len(invalid)} rejected maps.")

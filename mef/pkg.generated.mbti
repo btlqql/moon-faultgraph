@@ -16,6 +16,7 @@ pub(all) suberror MefError {
 // Types and methods
 pub struct ReferenceBinding {
   context : String
+  formula_path : String
   scope : String
   reference : String
   requested_kind : String

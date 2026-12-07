@@ -118,7 +118,7 @@ fn Resolver::resolve(
       if body.length() != 1 {
         raise InvalidModel("expected one formula for " + name)
       }
-      self.formula(body[0], definition, depth + 1)
+      self.formula(body[0], definition, depth + 1, "formula")
     }
   }
   self.active[name] = false
@@ -132,6 +132,7 @@ fn Resolver::formula(
   node : Element,
   context : Definition,
   depth : Int32,
+  formula_path : String,
 ) -> Int32 raise {
   if depth > 128 {
     raise InvalidModel("formula depth limit")
@@ -153,6 +154,7 @@ fn Resolver::formula(
       let target = self.scopes.definitions[path]
       self.bindings.push({
         context: qualified_name(context.scope, context.node.name()),
+        formula_path,
         scope: context.scope,
         reference: name,
         requested_kind: node.tag,
@@ -170,7 +172,16 @@ fn Resolver::formula(
       if node.children.length() != 1 {
         raise InvalidModel("not requires one operand")
       }
-      self.push(@core.Not(self.formula(node.children[0], context, depth + 1)))
+      self.push(
+        @core.Not(
+          self.formula(
+            node.children[0],
+            context,
+            depth + 1,
+            formula_path + "/0",
+          ),
+        ),
+      )
     }
     "and" | "or" | "atleast" | "xor" | "nand" | "nor" => {
       node.allow(if node.tag == "atleast" { ["min"] } else { [] })
@@ -183,8 +194,15 @@ fn Resolver::formula(
         raise InvalidModel("invalid operand count for " + node.tag)
       }
       let inputs : Array[Int32] = []
-      for child in node.children {
-        inputs.push(self.formula(child, context, depth + 1))
+      for index, child in node.children {
+        inputs.push(
+          self.formula(
+            child,
+            context,
+            depth + 1,
+            formula_path + "/" + index.to_string(),
+          ),
+        )
       }
       if node.tag == "atleast" {
         let count = node.required("min")
@@ -287,6 +305,7 @@ pub fn parse_static(source : String, top? : String) -> StaticModel raise {
 /// Original spelling and the exact scoped declaration selected by the resolver.
 pub struct ReferenceBinding {
   context : String
+  formula_path : String
   scope : String
   reference : String
   requested_kind : String
