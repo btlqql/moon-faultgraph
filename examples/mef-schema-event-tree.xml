@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<opsa-mef name="Inspection">
+  <define-event-tree name="InspectionSequence">
+    <define-functional-event name="Observed"/>
+    <define-sequence name="Pass"/>
+    <define-sequence name="Repeat"/>
+    <initial-state>
+      <fork functional-event="Observed">
+        <path state="success"><sequence name="Pass"/></path>
+        <path state="failure"><sequence name="Repeat"/></path>
+      </fork>
+    </initial-state>
+  </define-event-tree>
+</opsa-mef>

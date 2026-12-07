@@ -1,0 +1,71 @@
+"""Exercise acceptance, schema rejection and scope rejection across both stages."""
+
+import argparse
+from hashlib import sha256
+import json
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+from validate_mef_standard import DEFAULT_CACHE, ROOT, SCHEMA_VERSION
+
+
+def run(script, *paths, cache, succeeds):
+    result = subprocess.run(
+        [sys.executable, "-B", str(ROOT / "scripts" / script), "--cache-dir", str(cache), *map(str, paths)],
+        cwd=ROOT, check=False, capture_output=True, encoding="utf-8", timeout=180,
+    )
+    if (result.returncode == 0) != succeeds:
+        raise AssertionError(result.stdout + result.stderr)
+    return json.loads(result.stdout)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cache-dir", type=Path, default=DEFAULT_CACHE)
+    args = parser.parse_args()
+    cache = args.cache_dir.resolve()
+    cache.mkdir(parents=True, exist_ok=True)
+    examples = ROOT / "examples"
+    request = examples / "revision-review.json"
+    event_tree = examples / "mef-schema-event-tree.xml"
+    report = run("review_revision.py", request, cache=cache, succeeds=True)
+    assert report["standard_validation"]["version"] == SCHEMA_VERSION
+    assert report["equivalent"] is False
+    assert report["added_counterexample"] is not None
+    assert report["removed_counterexample"] is not None
+    for document in report["standard_validation"]["documents"]:
+        assert document["sha256"] == sha256(Path(document["path"]).read_bytes()).hexdigest()
+        assert document["valid"]
+
+    grammar = run("validate_mef_standard.py", event_tree, cache=cache, succeeds=True)
+    assert grammar["valid"]
+
+    with TemporaryDirectory(dir=cache, prefix="test-") as directory:
+        workspace = Path(directory)
+        changed = workspace / "request.json"
+        case = json.loads(request.read_bytes())
+        selected = case["revision_review"]
+        selected["revision"]["mef"] = str(examples / selected["revision"]["mef"])
+        selected["baseline"]["mef"] = str(event_tree)
+        changed.write_text(json.dumps(case), encoding="utf-8")
+        semantic_rejection = run("review_revision.py", changed, cache=cache, succeeds=False)
+        assert semantic_rejection["stage"] == "static_review"
+        assert semantic_rejection["standard_validation"]["valid"]
+
+        invalid = workspace / "schema-invalid.xml"
+        invalid.write_text("<opsa-mef><unknown-field/></opsa-mef>", encoding="utf-8")
+        selected["baseline"]["mef"] = str(invalid)
+        changed.write_text(json.dumps(case), encoding="utf-8")
+        schema_rejection = run("review_revision.py", changed, cache=cache, succeeds=False)
+        assert schema_rejection["stage"] == "schema"
+        assert [doc["valid"] for doc in schema_rejection["standard_validation"]["documents"]] == [False, True]
+
+    print(f"{SCHEMA_VERSION}: both revision inputs validated before MoonBit; counterexamples returned")
+    print("Event-tree XML passed the official grammar and received an explicit static-profile rejection")
+    print("Well-formed XML with an unknown MEF element stopped at the schema gate")
+
+
+if __name__ == "__main__":
+    sys.exit(main())
