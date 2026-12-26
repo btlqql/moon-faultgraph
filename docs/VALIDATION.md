@@ -1,8 +1,14 @@
-# MoonFaultGraph 0.6.0 验证说明
+# MoonFaultGraph 0.7.0 验证说明
 
 ## 修订审查验收
 
-使用精确编译器 `1.0.0-rc1+3c0520448`，本机 JS、wasm、wasm-gc 三个后端各 23 项测试通过。Windows native 本机缺少该运行时要求的 MSVC，未记为通过。CI 配置在 Linux 运行四个后端，配置本身不代表一次运行已成功。
+使用精确编译器 `1.0.0-rc1+3c0520448`，本机通过全后端静态检查，JS、Wasm、Wasm GC 三个后端各 28 项测试通过。Native 运行结果由 Linux CI 提供。 [公开 CI](https://github.com/btlqql/moon-faultgraph/actions)
+
+### 充分条件的独立检验
+
+MoonBit 单测将三变量的全部 256 个布尔函数分别表达为最小项之和，再用原始真值掩码逐赋值检验。覆盖无解、空条件、初始路径包含冗余条件，以及解除一项后还需翻转自由事件的情形。另一项用 64 对独立事件构造 `(E0 | E1) & … & (E126 | E127)`，该模型有 2⁶⁴ 组素蕴含项。单例解释提取返回其中一组 64 个条件及对应的 64 份反证。 [核心测试](../revision_wbtest.mbt)
+
+独立 Python 程序对 96 对模型计算源公式真值表，检查 80 组解释，其中 67 组含自由事件。它将自由事件的所有取值组合代回源公式，重算覆盖概率，并把 150 组翻转列表还原成赋值，检查每次仅释放一个已固定条件，确认翻转后的顶事件值和方向。检验也核对了身份顺序、最先满足的完整赋值、自由状态和条件的互补关系。该做法参照 MoonBit Core 已合并的差分库工作中对小输入逐一穷举、核对完整输出顺序与位置的方法。 [独立验算](../scripts/verify_revision.py) · [MoonBit Core PR 4894](https://github.com/moonbitlang/core/pull/4894)
 
 `python scripts/verify_revision.py` 已完成 96 对源模型的独立穷举，逐状态核对 Boolean 等价、两个方向反例及复放、差集概率和共同概率测度下的守恒关系。概率包含 0 和 1，变量声明顺序与身份顺序均变化。主回归的两个顶事件概率均为 0.118，作用域移动后新增和消除区域各为 0.0882；德摩根改写判为等价，7 类非法身份映射被拒绝。报告在 `_build/revision-oracle/comparison.json`，主案例完整报告在同目录 `scope-drift-report.json`。 [独立脚本](../scripts/verify_revision.py) · [精确契约](REVISION_REVIEW.md)
 
@@ -12,6 +18,7 @@
 
 ```sh
 python -B scripts/review_revision.py examples/revision-review.json
+python -B scripts/review_revision.py examples/revision-relay-review.json
 python -B scripts/verify_mef_standard.py
 ```
 
