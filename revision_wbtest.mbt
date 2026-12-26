@@ -46,3 +46,129 @@ test "revision identities reject collapse and support declared added variables" 
     }
   }
 }
+
+///|
+test "directional witness clears redundant path conditions" {
+  let old = compile([Event(0)], 1)
+  let new = compile([Event(0), Event(1), Event(2), Or(0, 1), Or(2, 3)], 3)
+  let delta = old.compare_revision(new, [0], [0, 1, 2], 3)
+  guard delta.added.sufficient_witness() is Some(proof) else {
+    fail("missing added region")
+  }
+  assert_eq(proof.assignment, [false, false, true])
+  assert_eq(proof.conditions.map(fn(c) { c.variable }), [0, 2])
+  for b in [false, true] {
+    assert_true(delta.added.evaluate([false, b, true]))
+  }
+  for c in proof.conditions {
+    assert_false(delta.added.evaluate(c.without))
+    for other in proof.conditions {
+      let i = other.variable
+      assert_eq(c.without[i] != proof.assignment[i], c.variable == i)
+    }
+  }
+  assert_true(delta.removed.sufficient_witness() is None)
+}
+
+///|
+test "a refutation may also need to change an unconstrained event" {
+  let graph = compile([Event(0), Event(1), And(0, 1), Not(2)], 2)
+  guard graph.sufficient_witness() is Some(proof) else { fail("no witness") }
+  assert_eq(proof.assignment, [false, false])
+  assert_eq(proof.conditions.length(), 1)
+  assert_eq(proof.conditions[0].variable, 0)
+  assert_eq(proof.conditions[0].without, [true, true])
+}
+
+///|
+test "constant behavior has empty proof or no proof" {
+  let always = compile([Event(0), Not(0), Or(0, 1)], 1)
+  let never = compile([Event(0), Not(0), And(0, 1)], 1)
+  guard always.sufficient_witness() is Some(proof) else { fail("no witness") }
+  assert_true(proof.conditions.is_empty())
+  assert_true(never.sufficient_witness() is None)
+}
+
+///|
+test "128 identities and 2^64 alternative explanations need one witness" {
+  let gates : Array[Gate] = []
+  for pair in 0..<64 {
+    let start = gates.length()
+    gates.push(Event(pair * 2))
+    gates.push(Event(pair * 2 + 1))
+    gates.push(Or(start, start + 1))
+    if pair > 0 {
+      gates.push(And(start - 1, start + 2))
+    }
+  }
+  let graph = compile(gates, 128)
+  guard graph.sufficient_witness() is Some(proof) else { fail("no witness") }
+  assert_eq(proof.conditions.length(), 64)
+  for index, condition in proof.conditions {
+    assert_eq(condition.variable, 2 * index + 1)
+    assert_true(proof.assignment[condition.variable])
+    assert_false(graph.evaluate(condition.without))
+  }
+}
+
+///|
+test "all 256 three-event functions have sufficient and irredundant explanations" {
+  // The eight-bit truth mask is the oracle. Build the input as a sum of
+  // minterms and check the proof against the bits, independently of the BDD.
+  let states = Array::makei(8, fn(i) {
+    [(i & 4) != 0, (i & 2) != 0, (i & 1) != 0]
+  })
+  for mask in 0..<256 {
+    let gates : Array[Gate] = [
+      Event(0),
+      Event(1),
+      Event(2),
+      Not(0),
+      Not(1),
+      Not(2),
+      And(0, 3),
+    ]
+    let mut first = -1
+    for index, state in states {
+      if (mask & (1 << index)) == 0 {
+        continue
+      }
+      if first == -1 {
+        first = index
+      }
+      let start = gates.length()
+      gates.push(
+        And(if state[0] { 0 } else { 3 }, if state[1] { 1 } else { 4 }),
+      )
+      gates.push(And(start, if state[2] { 2 } else { 5 }))
+      gates.push(Or(start - 1, start + 1))
+    }
+    let graph = compile(gates, 3)
+    guard graph.sufficient_witness() is Some(proof) else {
+      assert_eq(mask, 0)
+      continue
+    }
+    assert_true(first >= 0)
+    assert_eq(proof.assignment, states[first])
+    for index, state in states {
+      if proof.conditions.all(fn(c) {
+          state[c.variable] == proof.assignment[c.variable]
+        }) {
+        assert_true((mask & (1 << index)) != 0)
+      }
+    }
+    for dropped in proof.conditions {
+      guard states.search(dropped.without) is Some(index) else {
+        fail("invalid refutation")
+      }
+      assert_eq(mask & (1 << index), 0)
+      for kept in proof.conditions {
+        let i = kept.variable
+        assert_eq(
+          dropped.without[i] != proof.assignment[i],
+          dropped.variable == i,
+        )
+      }
+    }
+  }
+}

@@ -40,6 +40,7 @@ pub fn FaultGraph::prime_implicants(Self, limit? : Int32) -> Array[Array[Int32]]
 pub fn FaultGraph::probability(Self, Array[Double]) -> Double raise GraphError
 pub fn FaultGraph::probability_range(Self, Array[Double], Array[Double]) -> ProbabilityRange raise GraphError
 pub fn FaultGraph::satisfying_assignment(Self) -> Array[Bool]?
+pub fn FaultGraph::sufficient_witness(Self) -> SufficientWitness?
 
 pub(all) enum Gate {
   Event(Int32)
@@ -73,6 +74,16 @@ pub(all) enum RiskRatio {
   Finite(Double)
   Undefined
   Unbounded
+}
+
+pub struct SufficientWitness {
+  assignment : Array[Bool]
+  conditions : Array[WitnessCondition]
+}
+
+pub struct WitnessCondition {
+  variable : Int32
+  without : Array[Bool]
 }
 
 // Type aliases
