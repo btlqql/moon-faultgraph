@@ -173,12 +173,49 @@ fn replay_witness(
   old_map : Array[Int32],
   new_map : Array[Int32],
   names : Array[String],
+  probabilities : Array[Double],
 ) -> Json raise {
-  match region.satisfying_assignment() {
+  match region.sufficient_witness() {
     None => Json::null()
-    Some(assignment) => {
+    Some(proof) => {
+      let assignment = proof.assignment
       let old_state = old.graph.evaluate(old_map.map(fn(i) { assignment[i] }))
       let new_state = new.graph.evaluate(new_map.map(fn(i) { assignment[i] }))
+      let required = Array::make(names.length(), false)
+      let conditions : Array[Json] = []
+      let mut mass = 1.0
+      for condition in proof.conditions {
+        let v = condition.variable
+        required[v] = true
+        let p = probabilities[v]
+        mass = mass * (if assignment[v] { p } else { 1.0 - p })
+        let without = condition.without
+        let flips = []
+        for i, name in names {
+          if without[i] != assignment[i] {
+            flips.push(name)
+          }
+        }
+        let before = old.graph.evaluate(old_map.map(fn(i) { without[i] }))
+        let after = new.graph.evaluate(new_map.map(fn(i) { without[i] }))
+        conditions.push(
+          Json::object({
+            "id": Json(names[v]),
+            "occurs": Json(assignment[v]),
+            "without": Json::object({
+              "flip_ids": Json(flips),
+              "baseline_top": Json(before),
+              "revision_top": Json(after),
+            }),
+          }),
+        )
+      }
+      let free = []
+      for i, name in names {
+        if !required[i] {
+          free.push(name)
+        }
+      }
       Json::object({
         "assignment": Json(
           Array::makei(names.length(), fn(i) {
@@ -187,6 +224,9 @@ fn replay_witness(
         ),
         "baseline_top": Json(old_state),
         "revision_top": Json(new_state),
+        "sufficient_conditions": Json(conditions),
+        "free_ids": Json(free),
+        "condition_probability": Json(mass),
       })
     }
   }
@@ -307,6 +347,7 @@ fn run_revision_review(review : Json, request_path : String) -> Json raise {
       old_map,
       new_map,
       names,
+      probabilities,
     ),
     "removed_counterexample": replay_witness(
       delta.removed,
@@ -315,6 +356,7 @@ fn run_revision_review(review : Json, request_path : String) -> Json raise {
       old_map,
       new_map,
       names,
+      probabilities,
     ),
     "bdd_nodes": Json(delta.changed.node_count()),
   })

@@ -3,6 +3,7 @@
 import argparse
 from hashlib import sha256
 import json
+import math
 from pathlib import Path
 import subprocess
 import sys
@@ -39,6 +40,17 @@ def main():
         assert document["sha256"] == sha256(Path(document["path"]).read_bytes()).hexdigest()
         assert document["valid"]
 
+    relay = run("review_revision.py", examples / "revision-relay-review.json", cache=cache, succeeds=True)
+    assert relay["standard_validation"]["valid"]
+    proof = relay["added_counterexample"]
+    assert proof["free_ids"] == ["train-b"]
+    assert [(row["id"], row["occurs"]) for row in proof["sufficient_conditions"]] == [
+        ("grid", False), ("train-a", False), ("relay", True)
+    ]
+    assert math.isclose(proof["condition_probability"], .03528)
+    assert math.isclose(relay["added_probability"], .119952)
+    assert math.isclose(relay["removed_probability"], .084672)
+
     grammar = run("validate_mef_standard.py", event_tree, cache=cache, succeeds=True)
     assert grammar["valid"]
 
@@ -63,6 +75,7 @@ def main():
         assert [doc["valid"] for doc in schema_rejection["standard_validation"]["documents"]] == [False, True]
 
     print(f"{SCHEMA_VERSION}: both revision inputs validated before MoonBit; counterexamples returned")
+    print("Relay revision verified: three sufficient conditions, one free event, coverage 0.03528")
     print("Event-tree XML passed the official grammar and received an explicit static-profile rejection")
     print("Well-formed XML with an unknown MEF element stopped at the schema gate")
 

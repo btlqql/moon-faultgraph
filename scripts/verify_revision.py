@@ -63,6 +63,39 @@ def truth(nodes, assignment):
     return result[-1]
 
 
+def check_explanation(witness, desired, states, names):
+    """Recompute every completion and each counterfactual from the source formulas."""
+    matches = [bits for bits, (outcome, _) in states.items() if outcome == desired]
+    assert (witness is not None) == bool(matches)
+    if not matches:
+        return
+    # Product order lists False before True, including identities omitted by a formula.
+    assert [row["id"] for row in witness["assignment"]] == names
+    seed = tuple(row["occurs"] for row in witness["assignment"])
+    assert seed == matches[0]
+    assert (witness["baseline_top"], witness["revision_top"]) == desired
+    conditions = witness["sufficient_conditions"]
+    fixed = {names.index(row["id"]): row["occurs"] for row in conditions}
+    assert len(fixed) == len(conditions) and list(fixed) == sorted(fixed)
+    assert all(seed[i] == value for i, value in fixed.items())
+    assert witness["free_ids"] == [name for i, name in enumerate(names) if i not in fixed]
+    covered = 0.0
+    for bits, (outcome, weight) in states.items():
+        if all(bits[i] == value for i, value in fixed.items()):
+            assert outcome == desired, (witness, bits, outcome)
+            covered += weight
+    assert math.isclose(witness["condition_probability"], covered, abs_tol=1e-12)
+    for row in conditions:
+        without = row["without"]
+        flips = without["flip_ids"]
+        assert flips == [name for name in names if name in flips]
+        assert set(flips) - set(witness["free_ids"]) == {row["id"]}
+        alternative = tuple(bit != (name in flips) for bit, name in zip(seed, names))
+        outcome, _ = states[alternative]
+        assert outcome != desired
+        assert (without["baseline_top"], without["revision_top"]) == outcome
+
+
 def write_model(name, variables, nodes):
     declaration_order = list(variables)
     RNG.shuffle(declaration_order)
@@ -88,6 +121,9 @@ def write_model(name, variables, nodes):
 
 subprocess.run([MOON, "build", "--target", "js", "--deny-warn"], cwd=ROOT, check=True)
 summary = []
+explanations = 0
+relaxations = 0
+with_free_events = 0
 for case in range(96):
     count = RNG.randrange(1, 7)
     universe = list(range(count))
@@ -115,10 +151,12 @@ for case in range(96):
     sums = dict(baseline_probability=0.0, revision_probability=0.0, added_probability=0.0,
                 removed_probability=0.0, changed_probability=0.0)
     differences = False
-    for bits in itertools.product((False, True), repeat=len(identities)):
-        assignment = dict(zip(identities, bits))
+    states = {}
+    for bits in itertools.product((False, True), repeat=len(order)):
+        assignment = dict(zip(order, bits))
         old, new = truth(left_nodes, assignment), truth(right_nodes, assignment)
         weight = math.prod(probabilities[i] if assignment[i] else 1 - probabilities[i] for i in identities)
+        states[bits] = ((old, new), weight)
         for key, condition in zip(sums, (old, new, new and not old, old and not new, old != new)):
             if condition:
                 sums[key] += weight
@@ -130,14 +168,11 @@ for case in range(96):
                         report["added_probability"] - report["removed_probability"], abs_tol=1e-12)
     for key, desired in (("added_counterexample", (False, True)), ("removed_counterexample", (True, False))):
         witness = report[key]
-        exists = any((truth(left_nodes, dict(zip(identities, bits))),
-                      truth(right_nodes, dict(zip(identities, bits)))) == desired
-                     for bits in itertools.product((False, True), repeat=len(identities)))
-        assert (witness is not None) == exists, (case, key)
+        check_explanation(witness, desired, states, [f"physical-{i}" for i in order])
         if witness:
-            assignment = {int(row["id"].split("-")[-1]): row["occurs"] for row in witness["assignment"]}
-            assert (truth(left_nodes, assignment), truth(right_nodes, assignment)) == desired
-            assert (witness["baseline_top"], witness["revision_top"]) == desired
+            explanations += 1
+            relaxations += len(witness["sufficient_conditions"])
+            with_free_events += int(bool(witness["free_ids"]))
     summary.append({"case": case, "variables": len(identities), "equivalent": report["equivalent"]})
 
 # Scope drift: unchanged scalar risk is not a proof of logical equivalence.
@@ -236,9 +271,11 @@ for request in invalid:
     run(request, expected=False)
 
 result = {"seed": 20261207, "generated_cases": summary, "invalid_identity_requests": len(invalid),
+          "explanations": explanations, "relaxations": relaxations, "with_free_events": with_free_events,
           "paired_binding_audit": {"moved_gate": True, "same_spelling_shadow": True,
                                    "identity_preserving_rename": True, "unchanged_empty": True},
           "scope_drift": {key: report[key] for key in ("equivalent", "baseline_probability", "revision_probability",
                                                      "added_probability", "removed_probability", "changed_probability")}}
 (WORK / "comparison.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
 print(f"Verified {len(summary)} independent truth tables, witnesses, paired binding changes, scoped drift, equivalent rewrite and {len(invalid)} rejected maps.")
+print(f"Checked {explanations} sufficient explanations ({with_free_events} with free events) and {relaxations} refutations.")
