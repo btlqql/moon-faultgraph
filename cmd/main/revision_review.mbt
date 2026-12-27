@@ -178,6 +178,9 @@ fn replay_witness(
   match region.sufficient_witness() {
     None => Json::null()
     Some(proof) => {
+      if !region.verify_witness(proof) {
+        fail("revision witness failed independent verification")
+      }
       let assignment = proof.assignment
       let old_state = old.graph.evaluate(old_map.map(fn(i) { assignment[i] }))
       let new_state = new.graph.evaluate(new_map.map(fn(i) { assignment[i] }))
@@ -217,6 +220,7 @@ fn replay_witness(
         }
       }
       Json::object({
+        "verified": Json(true),
         "assignment": Json(
           Array::makei(names.length(), fn(i) {
             Json::object({ "id": Json(names[i]), "occurs": Json(assignment[i]) })

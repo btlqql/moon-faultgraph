@@ -34,15 +34,20 @@ def main():
     report = run("review_revision.py", request, cache=cache, succeeds=True)
     assert report["standard_validation"]["version"] == SCHEMA_VERSION
     assert report["equivalent"] is False
-    assert report["added_counterexample"] is not None
-    assert report["removed_counterexample"] is not None
+    assert report["added_counterexample"]["verified"] is True
+    assert report["removed_counterexample"]["verified"] is True
     for document in report["standard_validation"]["documents"]:
         assert document["sha256"] == sha256(Path(document["path"]).read_bytes()).hexdigest()
         assert document["valid"]
 
+    rewrite = run("review_revision.py", examples / "revision-equivalent-review.json", cache=cache, succeeds=True)
+    assert rewrite["standard_validation"]["valid"] and rewrite["equivalent"] is True
+    assert rewrite["added_counterexample"] is None and rewrite["removed_counterexample"] is None
+
     relay = run("review_revision.py", examples / "revision-relay-review.json", cache=cache, succeeds=True)
     assert relay["standard_validation"]["valid"]
     proof = relay["added_counterexample"]
+    assert proof["verified"] is True
     assert proof["free_ids"] == ["train-b"]
     assert [(row["id"], row["occurs"]) for row in proof["sufficient_conditions"]] == [
         ("grid", False), ("train-a", False), ("relay", True)

@@ -94,6 +94,15 @@ pub fn FaultGraph::evaluate(
   if assignment.length() != self.variables {
     raise InvalidGraph
   }
+  self.evaluate_total(assignment)
+}
+
+///|
+/// Caller has checked that the assignment covers exactly the graph variables.
+fn FaultGraph::evaluate_total(
+  self : FaultGraph,
+  assignment : Array[Bool],
+) -> Bool {
   let mut id = self.root
   while id > 1 {
     let n = self.nodes[id]

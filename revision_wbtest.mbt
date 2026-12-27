@@ -103,6 +103,7 @@ test "128 identities and 2^64 alternative explanations need one witness" {
   }
   let graph = compile(gates, 128)
   guard graph.sufficient_witness() is Some(proof) else { fail("no witness") }
+  assert_true(graph.verify_witness(proof))
   assert_eq(proof.conditions.length(), 64)
   for index, condition in proof.conditions {
     assert_eq(condition.variable, 2 * index + 1)
@@ -148,6 +149,16 @@ test "all 256 three-event functions have sufficient and irredundant explanations
       assert_eq(mask, 0)
       continue
     }
+    assert_true(graph.verify_witness(proof))
+    for i in 0..<proof.conditions.length() {
+      let fewer = []
+      for j, term in proof.conditions {
+        if i != j {
+          fewer.push(term)
+        }
+      }
+      assert_false(graph.verify_witness({ ..proof, conditions: fewer, }))
+    }
     assert_true(first >= 0)
     assert_eq(proof.assignment, states[first])
     for index, state in states {
@@ -170,5 +181,45 @@ test "all 256 three-event functions have sufficient and irredundant explanations
         )
       }
     }
+  }
+}
+
+///|
+test "an independently supplied explanation need not match extraction order" {
+  let graph = compile([Event(0), Event(1), Or(0, 1)], 2)
+  // Low-first extraction would instead set the second event.
+  let proof : SufficientWitness = {
+    assignment: [true, true],
+    conditions: [{ variable: 0, without: [false, false], }],
+  }
+  assert_true(graph.verify_witness(proof))
+  // Flipping only the first event leaves the second one true.
+  assert_false(
+    graph.verify_witness({
+      ..proof,
+      conditions: [{ variable: 0, without: [false, true], }],
+    }),
+  )
+}
+
+///|
+test "malformed and cross-region proofs fail without indexing invalid states" {
+  let graph = compile([Event(0), Event(1), And(0, 1)], 2)
+  let opposite = compile([Event(0), Event(1), And(0, 1), Not(2)], 2)
+  guard graph.sufficient_witness() is Some(proof) else { fail("no proof") }
+  let a = proof.conditions[0]
+  let b = proof.conditions[1]
+  assert_true(graph.verify_witness({ ..proof, conditions: [b, a], }))
+  assert_false(opposite.verify_witness(proof))
+  assert_false(graph.verify_witness({ ..proof, assignment: [true], }))
+  for
+    invalid in [
+      [a, a],
+      [{ ..a, variable: -1, }, b],
+      [a, { ..b, variable: 2, }],
+      [a, { ..b, without: [false], }],
+      [a, { ..b, without: [false, false], }],
+    ] {
+    assert_false(graph.verify_witness({ ..proof, conditions: invalid, }))
   }
 }

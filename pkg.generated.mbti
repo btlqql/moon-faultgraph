@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "btlqql/moon_faultgraph"
 
 // Values
@@ -41,6 +41,7 @@ pub fn FaultGraph::probability(Self, Array[Double]) -> Double raise GraphError
 pub fn FaultGraph::probability_range(Self, Array[Double], Array[Double]) -> ProbabilityRange raise GraphError
 pub fn FaultGraph::satisfying_assignment(Self) -> Array[Bool]?
 pub fn FaultGraph::sufficient_witness(Self) -> SufficientWitness?
+pub fn FaultGraph::verify_witness(Self, SufficientWitness) -> Bool
 
 pub(all) enum Gate {
   Event(Int32)
@@ -76,12 +77,12 @@ pub(all) enum RiskRatio {
   Unbounded
 }
 
-pub struct SufficientWitness {
+pub(all) struct SufficientWitness {
   assignment : Array[Bool]
   conditions : Array[WitnessCondition]
 }
 
-pub struct WitnessCondition {
+pub(all) struct WitnessCondition {
   variable : Int32
   without : Array[Bool]
 }

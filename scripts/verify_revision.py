@@ -70,6 +70,7 @@ def check_explanation(witness, desired, states, names):
     if not matches:
         return
     # Product order lists False before True, including identities omitted by a formula.
+    assert witness["verified"] is True
     assert [row["id"] for row in witness["assignment"]] == names
     seed = tuple(row["occurs"] for row in witness["assignment"])
     assert seed == matches[0]

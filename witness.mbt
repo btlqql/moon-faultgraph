@@ -1,7 +1,7 @@
 ///|
 /// A required event and a total state disproving sufficiency if it is freed.
 /// The required value is assignment[variable] in the enclosing witness.
-pub struct WitnessCondition {
+pub(all) struct WitnessCondition {
   variable : Int32
   without : Array[Bool]
 }
@@ -9,7 +9,7 @@ pub struct WitnessCondition {
 ///|
 /// Every assignment agreeing with the listed conditions satisfies the graph.
 /// Each condition is necessary for this explanation, not necessarily for others.
-pub struct SufficientWitness {
+pub(all) struct SufficientWitness {
   assignment : Array[Bool]
   conditions : Array[WitnessCondition]
 }
@@ -77,4 +77,63 @@ pub fn FaultGraph::sufficient_witness(self : FaultGraph) -> SufficientWitness? {
     }
   }
   Some({ assignment, conditions, })
+}
+
+///|
+/// Check a supplied explanation without relying on how it was generated.
+/// Any irredundant sufficient set is accepted. A refutation can change
+/// free events but must preserve every *other* condition.
+pub fn FaultGraph::verify_witness(
+  self : FaultGraph,
+  proof : SufficientWitness,
+) -> Bool {
+  let values = proof.assignment
+  let terms = proof.conditions
+  if self.root == 0 ||
+    values.length() != self.variables ||
+    terms.length() > self.variables {
+    return false
+  }
+  let fixed = Array::make(self.variables, false)
+  for term in terms {
+    let v = term.variable
+    if v < 0 ||
+      v >= self.variables ||
+      fixed[v] ||
+      term.without.length() != self.variables {
+      return false
+    }
+    fixed[v] = true
+  }
+  // Nodes are built after their children. For every free variable both
+  // branches must force the event. This also checks the total assignment.
+  let forced = Array::make(self.root + 1, false)
+  forced[1] = true
+  for id in 2..<forced.length() {
+    let node = self.nodes[id]
+    let v = node.variable
+    forced[id] = if !fixed[v] {
+      forced[node.low] && forced[node.high]
+    } else if values[v] {
+      forced[node.high]
+    } else {
+      forced[node.low]
+    }
+  }
+  if !forced[self.root] {
+    return false
+  }
+  for dropped in terms {
+    let state = dropped.without
+    for term in terms {
+      let v = term.variable
+      if (state[v] != values[v]) != (v == dropped.variable) {
+        return false
+      }
+    }
+    if self.evaluate_total(state) {
+      return false
+    }
+  }
+  true
 }
