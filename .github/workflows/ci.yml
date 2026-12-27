@@ -5,6 +5,8 @@ on:
   pull_request:
 permissions:
   contents: read
+env:
+  MOON_RELEASE: '1.0.0-rc3+59b6157b9'
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -27,13 +29,26 @@ jobs:
           java-version: '17'
       - uses: hustcer/setup-moonbit@87e2bdf5cf20d3b6f5c5f266a8a513f503bb5b76
         with:
-          version: '1.0.0-rc1+3c0520448'
-          core-version: '1.0.0-rc1+3c0520448'
-      - run: moon version --all
+          version: ${{ env.MOON_RELEASE }}
+          core-version: ${{ env.MOON_RELEASE }}
+      - name: Check compiler version
+        run: |
+          moon version --all
+          test "$(moonc -v 2>&1 | cut -d ' ' -f1)" = "v$MOON_RELEASE"
       - run: moon update
       - run: moon check --target ${{ matrix.target }} --deny-warn
       - run: moon build --target ${{ matrix.target }} --deny-warn
       - run: moon test --target ${{ matrix.target }} --deny-warn
+      - name: Release tests and public API replay
+        run: |
+          moon test --release --target ${{ matrix.target }} --deny-warn
+          moon run examples/replay --target ${{ matrix.target }}
+      - name: Check formatting and generated API snapshots
+        if: matrix.target == 'js'
+        run: |
+          moon fmt --check
+          moon info
+          git diff --exit-code -- '*.mbti'
       - name: Independent oracle and CLI file workflows
         if: matrix.target == 'js'
         run: |
@@ -55,8 +70,10 @@ jobs:
           python-version: '3.12'
       - uses: hustcer/setup-moonbit@87e2bdf5cf20d3b6f5c5f266a8a513f503bb5b76
         with:
-          version: '1.0.0-rc1+3c0520448'
-          core-version: '1.0.0-rc1+3c0520448'
+          version: ${{ env.MOON_RELEASE }}
+          core-version: ${{ env.MOON_RELEASE }}
+      - name: Check compiler version
+        run: test "$(moonc -v 2>&1 | cut -d ' ' -f1)" = "v$MOON_RELEASE"
       - name: Build independent SCRAM reference
         run: |
           sudo apt-get update -qq

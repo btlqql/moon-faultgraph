@@ -1,0 +1,5 @@
+import {
+  "btlqql/moon_faultgraph" @fg,
+}
+
+pkgtype(kind: "executable")
