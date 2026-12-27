@@ -1,10 +1,14 @@
-# MoonFaultGraph 0.7.0 验证说明
+# MoonFaultGraph 0.7.1 验证说明
 
 ## 修订审查验收
 
-使用精确编译器 `1.0.0-rc1+3c0520448`，本机通过全后端静态检查，JS、Wasm、Wasm GC 三个后端各 28 项测试通过。Native 运行结果由 Linux CI 提供。 [公开 CI](https://github.com/btlqql/moon-faultgraph/actions)
+使用精确编译器 `1.0.0-rc3+59b6157b9`，本机通过全后端静态检查，JS、Wasm、Wasm GC 三个后端分别通过普通与 Release 两轮测试，每轮 30 项。Native 运行结果由 Linux CI 提供。 [公开 CI](https://github.com/btlqql/moon-faultgraph/actions)
+
+四个后端的 CI 任务都会先核对实际编译器版本，然后检查、构建、执行普通与 Release 测试，运行 `moon run examples/replay --target <后端>`。JS 任务另外执行 `moon fmt --check`、`moon info` 及接口文件差异检查。 [工作流](../.github/workflows/ci.yml)
 
 ### 充分条件的独立检验
+
+`verify_witness` 检查外部构造的解释，接受提取器未选取的有效条件组合。测试向核验器提交缺失条件、重复条件、越界索引、长度错误、方向错误及篡改的反证，均预期拒绝。对下述三变量真值表中的每份非空解释，另按条件逐项删除并确认核验器拒绝残缺解释。 [演示](../examples/replay/main.mbt)
 
 MoonBit 单测将三变量的全部 256 个布尔函数分别表达为最小项之和，再用原始真值掩码逐赋值检验。覆盖无解、空条件、初始路径包含冗余条件，以及解除一项后还需翻转自由事件的情形。另一项用 64 对独立事件构造 `(E0 | E1) & … & (E126 | E127)`，该模型有 2⁶⁴ 组素蕴含项。单例解释提取返回其中一组 64 个条件及对应的 64 份反证。 [核心测试](../revision_wbtest.mbt)
 
@@ -18,6 +22,7 @@ MoonBit 单测将三变量的全部 256 个布尔函数分别表达为最小项�
 
 ```sh
 python -B scripts/review_revision.py examples/revision-review.json
+python -B scripts/review_revision.py examples/revision-equivalent-review.json
 python -B scripts/review_revision.py examples/revision-relay-review.json
 python -B scripts/verify_mef_standard.py
 ```

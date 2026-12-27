@@ -1,10 +1,23 @@
-# MoonFaultGraph 0.7.0
+# MoonFaultGraph 0.7.1
 
-MoonFaultGraph 用于审查故障树模型修订。它先检查两份 MEF XML 是否符合固定版本的官方完整模型文档语法，再在显式事件身份对应下，判断选定顶事件是否对所有状态等价，计算新增和消除的风险区域，并给出可重放反例及作用域引用证据。0.7.0 还能从反例中识别哪些状态足以复现这次差异，哪些状态可以任意变化。
+MoonFaultGraph 用于审查故障树模型修订。它先检查两份 MEF XML 是否符合固定版本的官方完整模型文档语法，再在显式事件身份对应下，判断选定顶事件是否对所有状态等价，计算新增和消除的风险区域，并给出可重放反例及作用域引用证据。程序还能从反例中识别哪些状态足以复现这次差异，哪些状态可以任意变化。
+
+## 快速复现
+
+安装 MoonBit 编译器与 Core `1.0.0-rc3+59b6157b9`，核对 `moonc -v`。以下示例仅使用 MoonBit 和模块依赖，首次安装需要网络。
+
+```sh
+git clone --branch v0.7.1 https://github.com/btlqql/moon-faultgraph.git
+cd moon-faultgraph
+moon update
+moon run examples/replay --target wasm-gc
+```
+
+预期输出为 `verified: A=false C=true B=free; incomplete proof rejected`。旧门只由 A 故障触发，新门由 A、B、C 中任一故障触发。示例验证 A 正常且 C 故障时 B 的两种状态均导致新增故障，再故意删除 C 条件，确认核验器拒绝这份不充分的解释。 [可运行源码](examples/replay/main.mbt)
 
 ## 审查一次组件移动
 
-使用 MoonBit `1.0.0-rc1+3c0520448`、Node.js 22+、Python 3.10+ 和 Java 17，在仓库根目录执行：
+使用 MoonBit `1.0.0-rc3+59b6157b9`、Node.js 22+、Python 3.10+ 和 Java 17，在仓库根目录执行：
 
 ```sh
 moon update
@@ -27,7 +40,15 @@ python -B scripts/review_revision.py examples/revision-relay-review.json
 
 ### 在 MoonBit 库中复用
 
-在 `moon.pkg` 中导入 `"btlqql/moon_faultgraph" @fg`。这段测试把旧版的单个事件改成三个事件任一触发。新增区域只需固定第 0 项和第 2 项。两次解除条件后的赋值都可以直接交给 `evaluate` 验证。
+在另一个 MoonBit 模块的根目录运行 `moon add btlqql/moon_faultgraph@0.7.1`。在需要调用的包的 `moon.pkg` 中添加以下测试依赖。
+
+```moonbit
+import {
+  "btlqql/moon_faultgraph" @fg,
+} for "wbtest"
+```
+
+把下方代码保存为该包的 `review_wbtest.mbt`，执行 `moon test --target wasm-gc`。这段测试把旧版的单个事件改成三个事件任一触发。新增区域只需固定第 0 项和第 2 项。两次解除条件后的赋值都可以直接交给 `evaluate` 验证。
 
 ```moonbit
 test "review a redundant trip path" {
@@ -39,6 +60,8 @@ test "review a redundant trip path" {
   guard delta.added.sufficient_witness() is Some(proof) else {
     fail("missing added region")
   }
+  assert_true(delta.added.verify_witness(proof))
+  assert_false(delta.removed.verify_witness(proof))
   assert_eq(proof.assignment, [false, false, true])
   assert_eq(proof.conditions.map(fn(c) { c.variable }), [0, 2])
   for condition in proof.conditions {
@@ -46,6 +69,8 @@ test "review a redundant trip path" {
   }
 }
 ```
+
+0.7.1 的 `verify_witness` 支持核验外部构造的解释。核验器在方向差集图上自底向上判定充分性，逐一重放撤销条件后的反证。CLI 在输出前执行相同检查，非空反例中 `verified: true` 表示该方向的解释通过核验。 [检查范围与复杂度](docs/REVISION_REVIEW.md)
 
 ### 事件和标准范围
 
@@ -101,11 +126,17 @@ moon run cmd/main --target js -- examples/power-design-review.json
 
 对当前方案，设顶事件概率为 `Q`，指定事件置为发生和未发生后概率为 `Q1`、`Q0`。RAW 为 `Q1/Q`，RRW 为 `Q/Q0`，FV/DIF 采用 SCRAM 口径 `p×Q1/Q`。报告也提供 `Q1−Q0` 和零分母状态。有符号素蕴含项保留事件发生与未发生两种条件。 [指标和技术说明](docs/proposal.md)
 
-## 安装与测试
+## 仓库自测
+
+从本仓库根目录执行。完整测试使用 Node.js 22、Python 3.10+ 和 Java 17。CI 在四个后端执行检查、构建、普通与 Release 模式测试，并核对源文件格式和公开接口。
 
 ```sh
-moon add btlqql/moon_faultgraph@0.7.0
+moon update
+moon fmt --check
+moon check --target all --deny-warn
+moon build --target js --deny-warn
 moon test --target js --deny-warn
+moon test --target js --release --deny-warn
 python scripts/verify.py
 python scripts/verify_revision.py
 python -B scripts/verify_mef_standard.py
